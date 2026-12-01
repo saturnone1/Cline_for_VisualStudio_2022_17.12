@@ -10,7 +10,9 @@ param(
 
     [switch]$SkipSidecar,
 
-    [switch]$SkipWebview
+    [switch]$SkipWebview,
+
+    [switch]$UsePackagedVssdk
 )
 
 $ErrorActionPreference = "Stop"
@@ -134,7 +136,10 @@ foreach ($variant in $variants) {
 		"/warnaserror",
         "/v:minimal"
     )
-	if ($vsToolsPath) {
+	if ($UsePackagedVssdk) {
+		# A global empty value prevents MSBuild from importing machine-specific VS targets.
+		$msbuildArguments += "/p:VSToolsPath="
+	} elseif ($vsToolsPath) {
 		$msbuildArguments += "/p:VSToolsPath=$vsToolsPath"
 	}
     Invoke-Checked $MSBuildPath $msbuildArguments $repoRoot

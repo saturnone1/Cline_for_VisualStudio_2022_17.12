@@ -7,7 +7,7 @@ on:
 
 jobs:
   verify:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
 
       - name: Build and validate both VSIX profiles
         shell: pwsh
-        run: .\scripts\Build-VsixVariants.ps1 -Configuration Release -SkipFrontend
+        run: .\scripts\Build-VsixVariants.ps1 -Configuration Release -SkipFrontend -UsePackagedVssdk
 
       - name: Upload VSIX variants
         uses: actions/upload-artifact@v4
