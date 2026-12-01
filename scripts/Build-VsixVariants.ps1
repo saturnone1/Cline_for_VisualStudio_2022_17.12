@@ -10,9 +10,7 @@ param(
 
     [switch]$SkipSidecar,
 
-    [switch]$SkipWebview,
-
-    [switch]$UsePackagedVssdk
+    [switch]$SkipWebview
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,10 +51,11 @@ if (-not $MSBuildPath -or -not (Test-Path -LiteralPath $MSBuildPath)) {
 }
 
 $installationRoot = Split-Path (Split-Path (Split-Path (Split-Path $MSBuildPath -Parent) -Parent) -Parent) -Parent
-$vsToolsPath = Join-Path $installationRoot "MSBuild\Microsoft\VisualStudio\v17.0"
-if (-not (Test-Path -LiteralPath $vsToolsPath)) {
-	$vsToolsPath = $null
-	Write-Host "Visual Studio 2022 VSSDK path is not installed; using the project's VSSDK BuildTools package."
+$msbuildMajor = (Get-Item -LiteralPath $MSBuildPath).VersionInfo.ProductMajorPart
+$vsToolsPath = Join-Path $installationRoot "MSBuild\Microsoft\VisualStudio\v$msbuildMajor.0"
+if (-not (Test-Path -LiteralPath (Join-Path $vsToolsPath 'VSSDK\Microsoft.VsSDK.targets') -PathType Leaf)) {
+    $vsToolsPath = $null
+    Write-Host "VSSDK targets for MSBuild $msbuildMajor were not found; MSBuild will resolve the project fallback."
 }
 
 function Invoke-Checked([string]$FilePath, [string[]]$Arguments, [string]$WorkingDirectory) {
@@ -136,20 +135,9 @@ foreach ($variant in $variants) {
 		"/warnaserror",
         "/v:minimal"
     )
-	if ($UsePackagedVssdk) {
-		# A global empty value prevents MSBuild from importing machine-specific VS targets.
-        $profilePath = Join-Path $repoRoot "packaging\vs2022-$($variant.Target)\Version.props"
-        [xml]$profile = Get-Content -LiteralPath $profilePath
-        $sdkVersion = [string]$profile.Project.PropertyGroup.VsSdkBuildToolsPackageVersion
-        $targetsPath = Join-Path $env:NUGET_PACKAGES "microsoft.vssdk.buildtools\$sdkVersion\tools\vssdk\Microsoft.VsSDK.targets"
-        if (-not (Test-Path -LiteralPath $targetsPath -PathType Leaf)) {
-            throw "The pinned VSSDK targets for profile $($variant.Target) were not found: $targetsPath"
-        }
-        $msbuildArguments += "/p:VSToolsPath="
-        $msbuildArguments += "/p:VsSdkBuildToolsTargetsPath=$targetsPath"
-	} elseif ($vsToolsPath) {
-		$msbuildArguments += "/p:VSToolsPath=$vsToolsPath"
-	}
+    if ($vsToolsPath) {
+        $msbuildArguments += "/p:VSToolsPath=$vsToolsPath"
+    }
     Invoke-Checked $MSBuildPath $msbuildArguments $repoRoot
 
     $vsixPath = Join-Path $repoRoot "src\extension\bin\$($variant.Target)\$Configuration\$($variant.Vsix)"
