@@ -40,7 +40,7 @@ namespace VsClineAgent.Host.Tests
             Directory.CreateDirectory(testRoot);
             var triggerPath = Path.Combine(testRoot, "start.flag");
             var childPidPath = Path.Combine(testRoot, "child.pid");
-            var command = "$trigger='" + EscapePowerShell(triggerPath) + "';" +
+            var command = "$ErrorActionPreference='Stop';$trigger='" + EscapePowerShell(triggerPath) + "';" +
                           "$pidFile='" + EscapePowerShell(childPidPath) + "';" +
                           "while(-not (Test-Path -LiteralPath $trigger)){Start-Sleep -Milliseconds 25};" +
                           "$child=Start-Process ping.exe -ArgumentList '127.0.0.1','-n','30' -PassThru;" +
@@ -51,7 +51,8 @@ namespace VsClineAgent.Host.Tests
                 using var parent = Process.Start(new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
-                    Arguments = "-NoProfile -Command \"" + command.Replace("\"", "\\\"") + "\"",
+                    Arguments = "-NoProfile -NonInteractive -EncodedCommand " +
+                        Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command)),
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 }) ?? throw new InvalidOperationException("Parent test process did not start.");
@@ -61,8 +62,9 @@ namespace VsClineAgent.Host.Tests
                     File.WriteAllText(triggerPath, "go");
                     var childPid = 0;
                     Assert.True(
-                        SpinWait.SpinUntil(() => TryReadProcessId(childPidPath, out childPid), 5000),
-                        "The descendant process did not start.");
+                        SpinWait.SpinUntil(() => TryReadProcessId(childPidPath, out childPid) || parent.HasExited, 20000),
+                        "The descendant process did not start within 20 seconds.");
+                    Assert.True(childPid > 0, "The PowerShell fixture exited before reporting its descendant.");
                     using var child = Process.GetProcessById(childPid);
                     job.Dispose();
                     Assert.True(parent.WaitForExit(5000), "The assigned parent survived after its job handle closed.");

@@ -7,7 +7,7 @@ on:
 
 jobs:
   verify:
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +38,21 @@ jobs:
       - name: Verify .NET host contracts
         run: dotnet test .\tests\extension\VsClineAgent.Host.Tests.csproj --configuration Release --logger "console;verbosity=minimal"
 
+      - name: Bundle the pinned Microsoft WebView2 Fixed Version Runtime
+        shell: pwsh
+        run: |
+          $cab = Join-Path $env:RUNNER_TEMP 'Microsoft.WebView2.FixedVersionRuntime.158.0.4370.45.x64.cab'
+          curl.exe --fail --location --silent --show-error --retry 2 --max-time 240 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/4fe269a2-de5a-488b-b6a0-9d9a42d641b8/Microsoft.WebView2.FixedVersionRuntime.158.0.4370.45.x64.cab' --output $cab
+          if ($LASTEXITCODE -ne 0) { throw "WebView2 download failed: $LASTEXITCODE" }
+          if ((Get-FileHash -LiteralPath $cab -Algorithm SHA256).Hash -ne 'A7D41BC8B51F5594130113C8E218742A2762FBC74C4EE4C2A4E59B9EC172AFF5') {
+            throw 'WebView2 cabinet SHA-256 does not match the pinned runtime.'
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $cab
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Microsoft Corporation') {
+            throw 'The WebView2 cabinet must have a valid signature from Microsoft Corporation.'
+          }
+          ./scripts/Bundle-WebView2Runtime.ps1 -SourceCab $cab
+
       - name: Build and validate both VSIX profiles
         shell: pwsh
         run: .\scripts\Build-VsixVariants.ps1 -Configuration Release -SkipFrontend
@@ -49,3 +64,14 @@ jobs:
           path: |
             src/extension/bin/17.0/Release/VsClineAgent17.vsix
             src/extension/bin/17.12/Release/VsClineAgent.vsix
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all CI jobs to pass
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: exit 1
