@@ -18,6 +18,7 @@ if (![string]::IsNullOrWhiteSpace($SourceCab)) {
 
     New-Item -ItemType Directory -Path $extractRoot -Force | Out-Null
     expand $SourceCab -F:* $extractRoot | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "WebView2 extraction failed with exit code $LASTEXITCODE" }
 
     $SourceRuntime = Get-ChildItem -Path $extractRoot -Directory -Recurse |
         Where-Object {
@@ -50,6 +51,9 @@ robocopy $SourceRuntime $target /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -gt 7) {
     throw "robocopy failed with exit code $LASTEXITCODE"
 }
+
+# Robocopy codes 0 through 7 are successful, but hosted PowerShell propagates LASTEXITCODE.
+$global:LASTEXITCODE = 0
 
 Write-Host "Bundled WebView2 Runtime:"
 Write-Host "  Source: $SourceRuntime"
