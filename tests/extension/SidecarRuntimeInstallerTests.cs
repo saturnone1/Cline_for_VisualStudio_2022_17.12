@@ -107,25 +107,23 @@ namespace VsClineAgent.Host.Tests
         }
 
         [Fact]
-        public async Task RuntimePreparationIsSerializedAcrossCallersSharingACache()
+        public void RuntimePreparationIsSerializedAcrossCallersSharingACache()
         {
             using (var directory = new TemporaryDirectory())
-            using (var first = SidecarRuntimeInstaller.AcquirePreparationLock(directory.Path, TimeSpan.FromSeconds(2)))
             {
-                var acquisitionStarted = new TaskCompletionSource<bool>();
-                var secondTask = Task.Run(() =>
+                using (SidecarRuntimeInstaller.AcquirePreparationLock(directory.Path, TimeSpan.FromSeconds(2)))
                 {
-                    acquisitionStarted.SetResult(true);
-                    return SidecarRuntimeInstaller.AcquirePreparationLock(directory.Path, TimeSpan.FromSeconds(2));
-                });
+                    Assert.Throws<TimeoutException>(() =>
+                    {
+                        using (SidecarRuntimeInstaller.AcquirePreparationLock(directory.Path, TimeSpan.FromMilliseconds(250)))
+                        {
+                        }
+                    });
+                }
 
-                await acquisitionStarted.Task;
-                Assert.NotSame(secondTask, await Task.WhenAny(secondTask, Task.Delay(200)));
-                first.Dispose();
-
-                using (await secondTask)
+                using (var next = SidecarRuntimeInstaller.AcquirePreparationLock(directory.Path, TimeSpan.FromSeconds(2)))
                 {
-                    Assert.Equal(TaskStatus.RanToCompletion, secondTask.Status);
+                    Assert.NotNull(next);
                 }
             }
         }
