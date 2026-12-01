@@ -138,7 +138,15 @@ foreach ($variant in $variants) {
     )
 	if ($UsePackagedVssdk) {
 		# A global empty value prevents MSBuild from importing machine-specific VS targets.
-		$msbuildArguments += "/p:VSToolsPath="
+        $profilePath = Join-Path $repoRoot "packaging\vs2022-$($variant.Target)\Version.props"
+        [xml]$profile = Get-Content -LiteralPath $profilePath
+        $sdkVersion = [string]$profile.Project.PropertyGroup.VsSdkBuildToolsPackageVersion
+        $targetsPath = Join-Path $env:NUGET_PACKAGES "microsoft.vssdk.buildtools\$sdkVersion\tools\vssdk\Microsoft.VsSDK.targets"
+        if (-not (Test-Path -LiteralPath $targetsPath -PathType Leaf)) {
+            throw "The pinned VSSDK targets for profile $($variant.Target) were not found: $targetsPath"
+        }
+        $msbuildArguments += "/p:VSToolsPath="
+        $msbuildArguments += "/p:VsSdkBuildToolsTargetsPath=$targetsPath"
 	} elseif ($vsToolsPath) {
 		$msbuildArguments += "/p:VSToolsPath=$vsToolsPath"
 	}
